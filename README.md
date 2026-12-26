@@ -1,0 +1,34 @@
+# Goal Widget
+
+A distraction-free Android home screen widget for your yearly goal and today's tasks. Check off tasks directly on the launcher. The Flutter companion app edits goals, tasks and categories.
+
+[![📥 One-Click Download APK](https://img.shields.io/badge/📥_One--Click_Download_APK-08776E?style=for-the-badge)](https://github.com/abderrahmane-mokli/goal-widget/releases/latest/download/GoalWidget-App-latest.apk)
+
+[Download GoalWidget-App-latest.apk](https://github.com/abderrahmane-mokli/goal-widget/releases/latest/download/GoalWidget-App-latest.apk)
+
+## Install on Android
+
+1. Download the APK from the link above and open it.
+2. If Android asks, allow the browser or file manager to install unknown apps, then install.
+3. Open Goal Widget, set your yearly goal and add today's tasks.
+4. Tap **Pin Widget to Home Screen**. If your launcher does not support pinning, touch and hold an empty area of the home screen, choose **Widgets**, then drag **Goal Widget** onto the screen.
+5. Tap a task row to toggle it. Use **+ Add** to open the quick-add sheet.
+
+The widget can be resized and its task list scrolls. It refreshes when tasks change and periodically to pick up a new day. Data stays on the device.
+
+## Development
+
+Install Flutter stable and the Android SDK with JDK 17, then run
+
+```sh
+flutter pub get
+flutter analyze
+flutter test
+flutter run
+```
+
+The native widget reads the same JSON string as Flutter from Android's `FlutterSharedPreferences` file under `flutter.goal_data`. A method channel refreshes the widget and requests launcher pinning. Flutter reloads preferences when the app resumes.
+
+## Releases
+
+Every push to `main`, or a manual **Build and publish APK** workflow run, builds a release APK and updates the `latest` GitHub Release. The workflow requires repository Actions write permission for contents. The APK uses Android debug signing as requested. CI may generate a different debug key on each runner, so Android may require uninstalling an older build before installing a newer one. Uninstalling removes local data. For production distribution, configure a stable private release signing key and protect it with GitHub Actions secrets.
