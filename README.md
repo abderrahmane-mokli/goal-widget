@@ -1,6 +1,8 @@
 # Goal Widget
 
-A distraction-free Android home screen widget for your yearly goal and today's tasks. Check off tasks directly on the launcher. The Flutter companion app edits goals, tasks and categories.
+A distraction-free Android home screen widget for your yearly goals and today's tasks. Check off tasks directly on the launcher. The Flutter companion app edits goals, tasks and categories.
+
+Add multiple yearly goals, then choose a goal when creating a task. Tasks can run once, daily, or at a selected day interval. Each occurrence has its own completion state. Edit or delete recurring tasks in the app, including those listed under **Other tasks** when they are not due today.
 
 [![📥 One-Click Download APK](https://img.shields.io/badge/📥_One--Click_Download_APK-08776E?style=for-the-badge)](https://github.com/abderrahmane-mokli/goal-widget/releases/latest/download/GoalWidget-App-latest.apk)
 

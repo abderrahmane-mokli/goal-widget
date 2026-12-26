@@ -40,12 +40,9 @@ class Dashboard extends StatefulWidget {
 
 class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   final storage = Storage();
-  final title = TextEditingController();
-  final goalTitle = TextEditingController();
-  final goalWhy = TextEditingController();
   GoalData data = GoalData.empty();
   String selected = 'health';
-  bool ready = false, saving = false, editingGoal = false;
+  bool ready = false, saving = false;
   String today = dayKey(DateTime.now());
   Timer? clock;
 
@@ -54,9 +51,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Storage.channel.setMethodCallHandler((call) async {
-      if (call.method == 'quickAdd' && mounted && ready) {
+      if (call.method == 'quickAdd' && ready && mounted) {
         await storage.takeQuickAdd();
-        if (mounted) await quickAdd();
+        if (mounted) await taskEditor();
       }
     });
     load();
@@ -68,9 +65,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
 
   void error(Object e) {
     if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not complete action: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not complete action: $e')));
     }
   }
 
@@ -89,12 +85,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       });
       if (add) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) quickAdd();
+          if (mounted) taskEditor();
         });
       }
     } catch (e) {
       error(e);
-      if (mounted) setState(() => ready = true);
+      // Do not allow edits after a failed load.
     }
   }
 
@@ -102,6 +98,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && !saving) load();
   }
+
+  GoalData changed(
+          {List<Goal>? goals, List<Category>? categories, List<Task>? tasks}) =>
+      GoalData(goals ?? data.goals, categories ?? data.categories,
+          tasks ?? data.tasks);
 
   Future<bool> save(GoalData next) async {
     if (saving) return false;
@@ -118,118 +119,178 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
-  GoalData changed({
-    Goal? goal,
-    List<Category>? categories,
-    List<Task>? tasks,
-  }) =>
-      GoalData(
-        goal ?? data.goal,
-        categories ?? data.categories,
-        tasks ?? data.tasks,
-      );
-
-  Future<void> addTask() async {
-    final value = title.text.trim();
-    if (value.isEmpty) return;
-    if (await save(
-      changed(
-        tasks: [...data.tasks, Task(newId(), value, selected, false, today)],
-      ),
-    )) {
-      title.clear();
-    }
-  }
-
-  Future<void> toggle(Task task) => save(
-        changed(
-          tasks: data.tasks
-              .map((t) =>
-                  t.id == task.id ? t.copy(isCompleted: !t.isCompleted) : t)
-              .toList(),
-        ),
-      );
-
-  Future<void> editTask(Task task) async {
-    final input = TextEditingController(text: task.title);
-    var category = task.categoryId;
+  Future<void> goalEditor([Goal? goal]) async {
+    final title = TextEditingController(text: goal?.title ?? '');
+    final why = TextEditingController(text: goal?.why ?? '');
     final result = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('Edit task'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: input,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: 'Task title'),
-              ),
-              DropdownButtonFormField<String>(
-                initialValue: category,
-                isExpanded: true,
-                items: data.categories
-                    .map(
-                      (c) => DropdownMenuItem(value: c.id, child: Text(c.name)),
-                    )
-                    .toList(),
-                onChanged: (v) => update(() => category = v!),
-                decoration: const InputDecoration(labelText: 'Category'),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                if (input.text.trim().isNotEmpty) Navigator.pop(context, true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (result == true && mounted) {
+        context: context,
+        builder: (context) => AlertDialog(
+              title:
+                  Text(goal == null ? 'Add yearly goal' : 'Edit yearly goal'),
+              content: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                TextField(
+                    controller: title,
+                    maxLength: 100,
+                    decoration:
+                        const InputDecoration(labelText: 'End-of-year goal')),
+                TextField(
+                    controller: why,
+                    maxLength: 160,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                        labelText: 'Why it matters (optional)')),
+              ])),
+              actions: [
+                if (goal != null)
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Delete')),
+                TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('Cancel')),
+                FilledButton(
+                    onPressed: () {
+                      if (title.text.trim().isNotEmpty) {
+                        Navigator.pop(context, true);
+                      }
+                    },
+                    child: const Text('Save')),
+              ],
+            ));
+    if (!mounted) return;
+    if (result == true) {
+      final next = Goal(title.text.trim(), why.text.trim(),
+          goal?.targetDate ?? Goal.empty().targetDate, goal?.id ?? newId());
       await save(
-        changed(
-          tasks: data.tasks
-              .map(
-                (t) => t.id == task.id
-                    ? t.copy(title: input.text.trim(), categoryId: category)
-                    : t,
-              )
-              .toList(),
-        ),
-      );
+          changed(goals: [...data.goals.where((g) => g.id != next.id), next]));
+    } else if (result == false && goal != null) {
+      final confirmed =
+          await confirmDelete('Delete goal and its linked tasks?');
+      if (confirmed && mounted) {
+        await save(changed(
+            goals: data.goals.where((g) => g.id != goal.id).toList(),
+            tasks: data.tasks.where((t) => t.goalId != goal.id).toList()));
+      }
     }
-    input.dispose();
+    title.dispose();
+    why.dispose();
   }
 
-  void editGoal() {
-    goalTitle.text = data.goal.title;
-    goalWhy.text = data.goal.why;
-    setState(() => editingGoal = true);
+  Future<bool> confirmDelete(String message) async =>
+      await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+                title: Text(message),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      child: const Text('Cancel')),
+                  FilledButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Delete')),
+                ],
+              )) ??
+      false;
+
+  Future<void> taskEditor([Task? task]) async {
+    final title = TextEditingController(text: task?.title ?? '');
+    String category = task?.categoryId ?? selected;
+    String goal =
+        task?.goalId ?? (data.goals.isEmpty ? '' : data.goals.first.id);
+    int repeat = task?.repeatDays ?? 1;
+    final result = await showDialog<bool>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+            builder: (context, update) => AlertDialog(
+                  title: Text(task == null ? 'Add task' : 'Edit task'),
+                  content: SingleChildScrollView(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextField(
+                        controller: title,
+                        maxLength: 100,
+                        decoration:
+                            const InputDecoration(labelText: 'Task title')),
+                    DropdownButtonFormField<String>(
+                        initialValue: goal,
+                        isExpanded: true,
+                        decoration: const InputDecoration(labelText: 'Goal'),
+                        items: [
+                          const DropdownMenuItem(
+                              value: '', child: Text('No goal')),
+                          for (final g in data.goals)
+                            DropdownMenuItem(value: g.id, child: Text(g.title))
+                        ],
+                        onChanged: (v) => update(() => goal = v!)),
+                    DropdownButtonFormField<String>(
+                        initialValue: category,
+                        isExpanded: true,
+                        decoration:
+                            const InputDecoration(labelText: 'Category'),
+                        items: [
+                          for (final c in data.categories)
+                            DropdownMenuItem(value: c.id, child: Text(c.name))
+                        ],
+                        onChanged: (v) => update(() => category = v!)),
+                    DropdownButtonFormField<int>(
+                        initialValue: repeat,
+                        decoration: const InputDecoration(labelText: 'Repeat'),
+                        items: [
+                          for (final n in {0, 1, 2, 3, 7, 14, 30, repeat})
+                            DropdownMenuItem(
+                                value: n,
+                                child: Text(n == 0
+                                    ? 'Once'
+                                    : n == 1
+                                        ? 'Every day'
+                                        : 'Every $n days'))
+                        ],
+                        onChanged: (v) => update(() => repeat = v!)),
+                  ])),
+                  actions: [
+                    if (task != null)
+                      TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Delete')),
+                    TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                        onPressed: () {
+                          if (title.text.trim().isNotEmpty) {
+                            Navigator.pop(context, true);
+                          }
+                        },
+                        child: const Text('Save')),
+                  ],
+                )));
+    if (!mounted) return;
+    if (result == true) {
+      final next = task == null
+          ? Task(newId(), title.text.trim(), category, false, today,
+              goalId: goal, repeatDays: repeat)
+          : task.copy(
+              title: title.text.trim(),
+              categoryId: category,
+              goalId: goal,
+              repeatDays: repeat);
+      await save(
+          changed(tasks: [...data.tasks.where((t) => t.id != next.id), next]));
+    } else if (result == false && task != null) {
+      if (await confirmDelete('Delete this task and its recurrence?') &&
+          mounted) {
+        await save(
+            changed(tasks: data.tasks.where((t) => t.id != task.id).toList()));
+      }
+    }
+    title.dispose();
   }
 
-  Future<void> saveGoal() async {
-    if (goalTitle.text.trim().isEmpty) return;
-    if (await save(
-          changed(
-            goal: Goal(
-              goalTitle.text.trim(),
-              goalWhy.text.trim(),
-              '${DateTime.now().year}-12-31',
-            ),
-          ),
-        ) &&
-        mounted) {
-      setState(() => editingGoal = false);
-    }
+  Future<void> toggle(Task task) async {
+    await save(changed(
+        tasks: data.tasks
+            .map((t) => t.id == task.id ? t.toggleOn(today) : t)
+            .toList()));
   }
 
   Future<void> categories() async {
@@ -422,333 +483,124 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> quickAdd() async {
-    final input = TextEditingController();
-    var choice = selected;
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Quick add task',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              TextField(
-                controller: input,
-                autofocus: true,
-                maxLength: 100,
-                decoration: const InputDecoration(labelText: 'Task title'),
-              ),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final c in data.categories)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
-                          label: Text(c.name),
-                          selected: choice == c.id,
-                          onSelected: (_) => update(() => choice = c.id),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              FilledButton(
-                onPressed: () {
-                  if (input.text.trim().isNotEmpty) {
-                    Navigator.pop(context, input.text.trim());
-                  }
-                },
-                child: const Text('Add task'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (result != null && mounted) {
-      await save(
-        changed(
-          tasks: [
-            ...data.tasks,
-            Task(newId(), result, choice, false, dayKey(DateTime.now())),
-          ],
-        ),
-      );
-    }
-    input.dispose();
-  }
-
   @override
   void dispose() {
     clock?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     Storage.channel.setMethodCallHandler(null);
-    title.dispose();
-    goalTitle.dispose();
-    goalWhy.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tasks = data.tasks.where((t) => t.date == today).toList();
-    final done = tasks.where((t) => t.isCompleted).length;
+    final tasks = data.tasks.where((t) => t.dueOn(today)).toList();
+    final done = tasks.where((t) => t.completedOn(today)).length;
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Goal Widget'),
-        actions: [
-          IconButton(
+      appBar: AppBar(title: const Text('Goal Widget'), actions: [
+        IconButton(
             tooltip: 'Manage categories',
             onPressed: ready ? categories : null,
-            icon: const Icon(Icons.tune),
-          ),
-        ],
-      ),
+            icon: const Icon(Icons.tune)),
+      ]),
       body: !ready
           ? const Center(child: CircularProgressIndicator())
           : SafeArea(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  Card.filled(
-                    color: theme.colorScheme.primaryContainer,
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                Icons.track_changes,
-                                color: theme.colorScheme.onPrimaryContainer,
-                              ),
-                              const SizedBox(width: 8),
-                              const Expanded(child: Text('NORTH STAR')),
-                              if (!editingGoal)
-                                IconButton(
-                                  tooltip: 'Edit yearly goal',
-                                  onPressed: editGoal,
-                                  icon: const Icon(Icons.edit_outlined),
-                                ),
-                            ],
-                          ),
-                          if (editingGoal) ...[
-                            TextField(
-                              controller: goalTitle,
-                              maxLength: 100,
-                              decoration: const InputDecoration(
-                                labelText: 'End-of-year goal',
-                              ),
-                            ),
-                            TextField(
-                              controller: goalWhy,
-                              maxLength: 160,
-                              maxLines: 2,
-                              decoration: const InputDecoration(
-                                labelText: 'Why it matters (optional)',
-                              ),
-                            ),
-                            Row(
-                              children: [
-                                TextButton(
-                                  onPressed: () =>
-                                      setState(() => editingGoal = false),
-                                  child: const Text('Cancel'),
-                                ),
-                                FilledButton(
-                                  onPressed: saving ? null : saveGoal,
-                                  child: const Text('Save goal'),
-                                ),
-                              ],
-                            ),
-                          ] else
-                            Text(
-                              data.goal.title.isEmpty
-                                  ? 'Set your yearly goal'
-                                  : data.goal.title,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                color: theme.colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                          if (!editingGoal && data.goal.why.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 8),
-                              child: Text(
-                                data.goal.why,
-                                style: TextStyle(
-                                  fontStyle: FontStyle.italic,
-                                  color: theme.colorScheme.onPrimaryContainer,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
+              padding: const EdgeInsets.all(16),
+              children: [
+                Row(children: [
+                  Expanded(
+                      child: Text('Yearly goals',
+                          style: Theme.of(context).textTheme.headlineSmall)),
+                  FilledButton.icon(
+                      onPressed: () => goalEditor(),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Goal')),
+                ]),
+                for (final g in data.goals)
+                  Card(
+                      child: ListTile(
+                    leading: const Icon(Icons.track_changes),
+                    title: Text(g.title),
+                    subtitle: g.why.isEmpty ? null : Text(g.why),
+                    trailing: IconButton(
+                        tooltip: 'Edit goal',
+                        onPressed: () => goalEditor(g),
+                        icon: const Icon(Icons.edit_outlined)),
+                  )),
+                const Divider(height: 32),
+                Row(children: [
+                  Expanded(
+                      child: Text('Today tasks',
+                          style: Theme.of(context).textTheme.titleLarge)),
+                  Text('$done / ${tasks.length} done'),
+                ]),
+                LinearProgressIndicator(
+                    value: tasks.isEmpty ? 0 : done / tasks.length),
+                if (tasks.isEmpty)
+                  const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('No tasks today. Add one below.')),
+                for (final t in tasks)
+                  ListTile(
+                    leading: Checkbox(
+                        value: t.completedOn(today),
+                        onChanged: saving ? null : (_) => toggle(t)),
+                    title: Text(t.title,
+                        style: TextStyle(
+                            decoration: t.completedOn(today)
+                                ? TextDecoration.lineThrough
+                                : null)),
+                    subtitle: Text([
+                      if (t.goalId.isNotEmpty)
+                        data.goals
+                                .where((g) => g.id == t.goalId)
+                                .map((g) => g.title)
+                                .firstOrNull ??
+                            'Goal',
+                      data.categories
+                          .firstWhere((c) => c.id == t.categoryId,
+                              orElse: () => data.categories.first)
+                          .name,
+                      if (t.repeatDays > 0)
+                        t.repeatDays == 1
+                            ? 'Daily'
+                            : 'Every ${t.repeatDays} days',
+                    ].join(' · ')),
+                    trailing: IconButton(
+                        tooltip: 'Edit task',
+                        onPressed: () => taskEditor(t),
+                        icon: const Icon(Icons.edit_outlined)),
                   ),
-                  const SizedBox(height: 20),
-                  Row(
+                FilledButton.icon(
+                    onPressed: () => taskEditor(),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add task')),
+                if (data.tasks.any((t) => !t.dueOn(today)))
+                  ExpansionTile(
+                    title: const Text('Other tasks'),
                     children: [
-                      Expanded(
-                        child: Text(
-                          'Today’s tasks',
-                          style: theme.textTheme.titleLarge,
+                      for (final t in data.tasks.where((t) => !t.dueOn(today)))
+                        ListTile(
+                          title: Text(t.title),
+                          subtitle: Text(t.repeatDays > 0
+                              ? 'Every ${t.repeatDays} days from ${t.date}'
+                              : t.date),
+                          trailing: IconButton(
+                            tooltip: 'Edit task',
+                            onPressed: () => taskEditor(t),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
                         ),
-                      ),
-                      Text('$done / ${tasks.length} done'),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: tasks.isEmpty ? 0 : done / tasks.length,
-                  ),
-                  const SizedBox(height: 12),
-                  if (tasks.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 16),
-                      child: Text('No tasks today. Add one below.'),
-                    ),
-                  for (final t in tasks)
-                    Dismissible(
-                      key: ValueKey(t.id),
-                      direction: DismissDirection.endToStart,
-                      background: Container(
-                        color: theme.colorScheme.errorContainer,
-                        alignment: Alignment.centerRight,
-                        padding: const EdgeInsets.all(16),
-                        child: const Icon(Icons.delete),
-                      ),
-                      confirmDismiss: (_) async {
-                        final ok = await showDialog<bool>(
-                          context: context,
-                          builder: (context) => AlertDialog(
-                            title: const Text('Delete task?'),
-                            content: Text(t.title),
-                            actions: [
-                              TextButton(
-                                onPressed: () => Navigator.pop(context, false),
-                                child: const Text('Cancel'),
-                              ),
-                              FilledButton(
-                                onPressed: () => Navigator.pop(context, true),
-                                child: const Text('Delete'),
-                              ),
-                            ],
-                          ),
-                        );
-                        if (ok != true || !mounted) return false;
-                        return save(
-                          changed(
-                            tasks:
-                                data.tasks.where((x) => x.id != t.id).toList(),
-                          ),
-                        );
-                      },
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Checkbox(
-                          value: t.isCompleted,
-                          onChanged: saving ? null : (_) => toggle(t),
-                        ),
-                        title: Text(
-                          t.title,
-                          style: TextStyle(
-                            decoration: t.isCompleted
-                                ? TextDecoration.lineThrough
-                                : null,
-                          ),
-                        ),
-                        subtitle: Builder(
-                          builder: (_) {
-                            final c = data.categories.firstWhere(
-                              (c) => c.id == t.categoryId,
-                              orElse: () => data.categories.first,
-                            );
-                            return Row(
-                              children: [
-                                Icon(
-                                  Icons.circle,
-                                  size: 10,
-                                  color: categoryColor(c.colorHex),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(c.name),
-                              ],
-                            );
-                          },
-                        ),
-                        trailing: IconButton(
-                          tooltip: 'Edit task',
-                          onPressed: () => editTask(t),
-                          icon: const Icon(Icons.edit_outlined),
-                        ),
-                      ),
-                    ),
-                  const Divider(height: 32),
-                  TextField(
-                    controller: title,
-                    maxLength: 100,
-                    textInputAction: TextInputAction.done,
-                    onSubmitted: (_) => addTask(),
-                    decoration: const InputDecoration(
-                      labelText: 'New task',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final c in data.categories)
-                          Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              avatar: Icon(
-                                Icons.circle,
-                                size: 10,
-                                color: categoryColor(c.colorHex),
-                              ),
-                              label: Text(c.name),
-                              selected: selected == c.id,
-                              onSelected: (_) =>
-                                  setState(() => selected = c.id),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: saving ? null : addTask,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add task'),
-                  ),
-                  const SizedBox(height: 24),
-                  OutlinedButton.icon(
+                const SizedBox(height: 20),
+                OutlinedButton.icon(
                     onPressed: pin,
                     icon: const Icon(Icons.widgets_outlined),
-                    label: const Text('Pin Widget to Home Screen'),
-                  ),
-                ],
-              ),
-            ),
+                    label: const Text('Pin Widget to Home Screen')),
+              ],
+            )),
     );
   }
 }

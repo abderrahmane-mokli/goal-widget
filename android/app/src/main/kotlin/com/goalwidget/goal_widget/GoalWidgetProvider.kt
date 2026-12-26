@@ -15,6 +15,7 @@ import android.text.Spanned
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import org.json.JSONObject
+import org.json.JSONArray
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -23,6 +24,21 @@ class GoalWidgetProvider : AppWidgetProvider() {
         const val TOGGLE = "com.goalwidget.TOGGLE"
         const val QUICK_ADD = "com.goalwidget.QUICK_ADD"
         private val FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+
+        fun due(task: JSONObject, day: LocalDate): Boolean {
+            val start = try { LocalDate.parse(task.optString("date")) } catch (_: Exception) { return false }
+            val days = ChronoUnit.DAYS.between(start, day)
+            val repeat = task.optInt("repeatDays", 0)
+            return days >= 0 && (if (repeat > 0) days % repeat == 0L else days == 0L)
+        }
+
+        fun completed(task: JSONObject, day: LocalDate): Boolean {
+            val dates = task.optJSONArray("completedDates")
+            if (dates != null) for (i in 0 until dates.length()) {
+                if (dates.optString(i) == day.toString()) return true
+            }
+            return task.optString("date") == day.toString() && task.optBoolean("isCompleted")
+        }
 
         fun read(context: Context): JSONObject = try {
             val raw = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
@@ -39,7 +55,11 @@ class GoalWidgetProvider : AppWidgetProvider() {
 
         private fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val data = read(context)
-            val goal = data.optJSONObject("goal")
+            val goals = data.optJSONArray("goals")
+            val goal = goals?.optJSONObject(0) ?: data.optJSONObject("goal")
+            val titles = if (goals != null) (0 until goals.length()).mapNotNull {
+                goals.optJSONObject(it)?.optString("title")?.takeIf { title -> title.isNotBlank() }
+            } else emptyList()
             val today = LocalDate.now()
             val days = ChronoUnit.DAYS.between(today, today.withMonth(12).withDayOfMonth(31))
             val tasks = data.optJSONArray("tasks")
@@ -47,13 +67,14 @@ class GoalWidgetProvider : AppWidgetProvider() {
             var done = 0
             if (tasks != null) for (i in 0 until tasks.length()) {
                 val task = tasks.optJSONObject(i) ?: continue
-                if (task.optString("date") == today.toString()) {
+                if (due(task, today)) {
                     total++
-                    if (task.optBoolean("isCompleted")) done++
+                    if (completed(task, today)) done++
                 }
             }
             val views = RemoteViews(context.packageName, R.layout.goal_widget)
-            views.setTextViewText(R.id.goal_title, goal?.optString("title")?.takeIf { it.isNotBlank() } ?: "Set your yearly goal")
+            views.setTextViewText(R.id.goal_title, titles.joinToString(" · ").takeIf { it.isNotBlank() }
+                ?: goal?.optString("title")?.takeIf { it.isNotBlank() } ?: "Set your yearly goal")
             val why = goal?.optString("why").orEmpty()
             views.setTextViewText(R.id.goal_why, if (why.isBlank()) "" else "Why: $why")
             views.setViewVisibility(R.id.goal_why, if (why.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
@@ -87,8 +108,19 @@ class GoalWidgetProvider : AppWidgetProvider() {
         val tasks = data.optJSONArray("tasks") ?: return
         for (i in 0 until tasks.length()) {
             val task = tasks.optJSONObject(i) ?: continue
-            if (task.optString("id") == id && task.optString("date") == LocalDate.now().toString()) {
-                task.put("isCompleted", !task.optBoolean("isCompleted"))
+            val today = LocalDate.now()
+            if (task.optString("id") == id && due(task, today)) {
+                val wasCompleted = completed(task, today)
+                val old = task.optJSONArray("completedDates")
+                val dates = JSONArray()
+                if (old != null) for (n in 0 until old.length()) {
+                    if (old.optString(n) != today.toString()) dates.put(old.optString(n))
+                }
+                if (task.optBoolean("isCompleted") && task.optString("date") != today.toString())
+                    dates.put(task.optString("date"))
+                if (!wasCompleted) dates.put(today.toString())
+                task.put("isCompleted", false)
+                task.put("completedDates", dates)
                 if (prefs.edit().putString("flutter.goal_data", data.toString()).commit()) refresh(context)
                 return
             }
@@ -101,28 +133,37 @@ class GoalWidgetService : RemoteViewsService() {
 }
 
 private class TaskFactory(private val context: Context) : RemoteViewsService.RemoteViewsFactory {
-    private var rows = emptyList<Pair<JSONObject, JSONObject?>>()
+    private var rows = emptyList<Triple<JSONObject, JSONObject?, String?>>()
     override fun onCreate() = Unit
     override fun onDataSetChanged() {
         val data = GoalWidgetProvider.read(context)
         val tasks = data.optJSONArray("tasks")
         val cats = data.optJSONArray("categories")
         val categories = (0 until (cats?.length() ?: 0)).mapNotNull { cats?.optJSONObject(it) }.associateBy { it.optString("id") }
+        val goals = data.optJSONArray("goals")
+        val goalNames = (0 until (goals?.length() ?: 0)).mapNotNull { goals?.optJSONObject(it) }
+            .associate { it.optString("id") to it.optString("title") }
         rows = (0 until (tasks?.length() ?: 0)).mapNotNull { i ->
             val task = tasks?.optJSONObject(i) ?: return@mapNotNull null
-            if (task.optString("date") != LocalDate.now().toString()) null else task to categories[task.optString("categoryId")]
+            if (!GoalWidgetProvider.due(task, LocalDate.now())) null else {
+                val category = categories[task.optString("categoryId")]
+                val goal = goalNames[task.optString("goalId", "legacy")]
+                Triple(task, category, goal)
+            }
         }
     }
     override fun onDestroy() { rows = emptyList() }
     override fun getCount() = rows.size
     override fun getViewAt(position: Int): RemoteViews? {
-        val (task, category) = rows.getOrNull(position) ?: return null
+        val (task, category, goal) = rows.getOrNull(position) ?: return null
         val views = RemoteViews(context.packageName, R.layout.goal_widget_row)
-        val completed = task.optBoolean("isCompleted")
+        val completed = GoalWidgetProvider.completed(task, LocalDate.now())
         views.setImageViewResource(R.id.check, if (completed) R.drawable.checked else R.drawable.unchecked)
         val title = SpannableString(task.optString("title"))
         if (completed) title.setSpan(StrikethroughSpan(), 0, title.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         views.setTextViewText(R.id.task_title, title)
+        views.setTextViewText(R.id.task_goal, goal ?: "")
+        views.setViewVisibility(R.id.task_goal, if (goal == null) android.view.View.GONE else android.view.View.VISIBLE)
         views.setTextViewText(R.id.category_name, category?.optString("name") ?: "")
         val color = try { Color.parseColor(category?.optString("colorHex") ?: "#168579") } catch (_: Exception) { Color.GRAY }
         views.setInt(R.id.category_dot, "setColorFilter", color)
