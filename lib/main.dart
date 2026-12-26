@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'models.dart';
 import 'storage.dart';
@@ -11,21 +11,21 @@ class GoalApp extends StatelessWidget {
   const GoalApp({super.key});
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'Goal Widget',
-    debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff0d9488)),
-      useMaterial3: true,
-    ),
-    darkTheme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xff0d9488),
-        brightness: Brightness.dark,
-      ),
-      useMaterial3: true,
-    ),
-    home: const Dashboard(),
-  );
+        title: 'Goal Widget',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xff0d9488)),
+          useMaterial3: true,
+        ),
+        darkTheme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(
+            seedColor: const Color(0xff0d9488),
+            brightness: Brightness.dark,
+          ),
+          useMaterial3: true,
+        ),
+        home: const Dashboard(),
+      );
 }
 
 Color categoryColor(String hex) =>
@@ -67,10 +67,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
   }
 
   void error(Object e) {
-    if (mounted)
+    if (mounted) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('Could not complete action: $e')));
+    }
   }
 
   Future<void> load() async {
@@ -81,14 +82,16 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       setState(() {
         data = next;
         today = dayKey(DateTime.now());
-        if (!data.categories.any((c) => c.id == selected))
+        if (!data.categories.any((c) => c.id == selected)) {
           selected = data.categories.first.id;
+        }
         ready = true;
       });
-      if (add)
+      if (add) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) quickAdd();
         });
+      }
     } catch (e) {
       error(e);
       if (mounted) setState(() => ready = true);
@@ -119,11 +122,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     Goal? goal,
     List<Category>? categories,
     List<Task>? tasks,
-  }) => GoalData(
-    goal ?? data.goal,
-    categories ?? data.categories,
-    tasks ?? data.tasks,
-  );
+  }) =>
+      GoalData(
+        goal ?? data.goal,
+        categories ?? data.categories,
+        tasks ?? data.tasks,
+      );
 
   Future<void> addTask() async {
     final value = title.text.trim();
@@ -132,17 +136,19 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       changed(
         tasks: [...data.tasks, Task(newId(), value, selected, false, today)],
       ),
-    ))
+    )) {
       title.clear();
+    }
   }
 
   Future<void> toggle(Task task) => save(
-    changed(
-      tasks: data.tasks
-          .map((t) => t.id == task.id ? t.copy(isCompleted: !t.isCompleted) : t)
-          .toList(),
-    ),
-  );
+        changed(
+          tasks: data.tasks
+              .map((t) =>
+                  t.id == task.id ? t.copy(isCompleted: !t.isCompleted) : t)
+              .toList(),
+        ),
+      );
 
   Future<void> editTask(Task task) async {
     final input = TextEditingController(text: task.title);
@@ -188,7 +194,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (result == true && mounted)
+    if (result == true && mounted) {
       await save(
         changed(
           tasks: data.tasks
@@ -200,6 +206,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               .toList(),
         ),
       );
+    }
     input.dispose();
   }
 
@@ -283,8 +290,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                     ],
                                   ),
                                 );
-                                if (confirmed != true || !context.mounted)
+                                if (confirmed != true || !context.mounted) {
                                   return;
+                                }
                                 final rest = data.categories
                                     .where((x) => x.id != c.id)
                                     .toList();
@@ -302,8 +310,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                         .toList(),
                                   ),
                                 )) {
-                                  if (selected == c.id)
+                                  if (selected == c.id) {
                                     selected = rest.first.id;
+                                  }
                                   if (context.mounted) update(() {});
                                 }
                               },
@@ -342,8 +351,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                                   (c) =>
                                       c.name.toLowerCase() ==
                                       value.toLowerCase(),
-                                ))
+                                )) {
                               return;
+                            }
                             if (await save(
                               changed(
                                 categories: [
@@ -460,8 +470,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () {
-                  if (input.text.trim().isNotEmpty)
+                  if (input.text.trim().isNotEmpty) {
                     Navigator.pop(context, input.text.trim());
+                  }
                 },
                 child: const Text('Add task'),
               ),
@@ -470,7 +481,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (result != null && mounted)
+    if (result != null && mounted) {
       await save(
         changed(
           tasks: [
@@ -479,6 +490,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           ],
         ),
       );
+    }
     input.dispose();
   }
 
@@ -644,9 +656,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         if (ok != true || !mounted) return false;
                         return save(
                           changed(
-                            tasks: data.tasks
-                                .where((x) => x.id != t.id)
-                                .toList(),
+                            tasks:
+                                data.tasks.where((x) => x.id != t.id).toList(),
                           ),
                         );
                       },
