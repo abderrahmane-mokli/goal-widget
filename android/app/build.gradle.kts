@@ -11,7 +11,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     defaultConfig {
         applicationId = "com.goalwidget.goal_widget"
         minSdk = 26
@@ -24,6 +23,11 @@ android {
             // shortcut: debug signing for downloadable test builds, replace with a private key for production.
             signingConfig = signingConfigs.getByName("debug")
         }
+    }
+}
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
 }
 flutter { source = "../.." }
