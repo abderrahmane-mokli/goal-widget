@@ -46,21 +46,23 @@ class GoalWidgetProvider : AppWidgetProvider() {
                 try { LocalDate.parse(tasks.optJSONObject(i)?.optString("date")) } catch (_: Exception) { null }
             }.minOrNull()
             val perfect = JSONArray()
-            if (first != null) {
-                var day = first
+            run {
+                var day: LocalDate? = first
                 val today = LocalDate.now()
-                while (!day.isAfter(today)) {
+                while (day != null) {
+                    val currentDay = day ?: break
+                    if (currentDay.isAfter(today)) break
                     var total = 0
                     var done = 0
                     for (i in 0 until tasks.length()) {
                         val task = tasks.optJSONObject(i) ?: continue
-                        if (due(task, day)) {
+                        if (due(task, currentDay)) {
                             total++
-                            if (completed(task, day)) done++
+                            if (completed(task, currentDay)) done++
                         }
                     }
-                    if (total > 0 && total == done) perfect.put(day.toString())
-                    day = day.plusDays(1)
+                    if (total > 0 && total == done) perfect.put(currentDay.toString())
+                    day = currentDay.plusDays(1)
                 }
             }
             val perfectDates = (0 until perfect.length()).map { perfect.optString(it) }.toSet()
@@ -69,11 +71,13 @@ class GoalWidgetProvider : AppWidgetProvider() {
             while (perfectDates.contains(cursor.toString())) { streak++; cursor = cursor.minusDays(1) }
             var best = 0
             var run = 0
-            var day = first
+            var day: LocalDate? = first
             val today = LocalDate.now()
-            while (day != null && !day.isAfter(today)) {
-                if (perfectDates.contains(day.toString())) { run++; best = maxOf(best, run) } else run = 0
-                day = day.plusDays(1)
+            while (day != null) {
+                val currentDay = day ?: break
+                if (currentDay.isAfter(today)) break
+                if (perfectDates.contains(currentDay.toString())) { run++; best = maxOf(best, run) } else run = 0
+                day = currentDay.plusDays(1)
             }
             data.put("streakStats", JSONObject().put("perfectDayDates", perfect)
                 .put("perfectDaysCount", perfect.length()).put("currentPerfectStreak", streak)
