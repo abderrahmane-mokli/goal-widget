@@ -16,7 +16,13 @@ Add multiple yearly goals, then choose a goal when creating a task. Tasks can ru
 4. Tap **Pin Widget to Home Screen**. If your launcher does not support pinning, touch and hold an empty area of the home screen, choose **Widgets**, then drag **Goal Widget** onto the screen.
 5. Tap a task row to toggle it. Use **+ Add** to open the quick-add sheet.
 
-The widget can be resized and its task list scrolls. It refreshes when tasks change and periodically to pick up a new day. Data stays on the device.
+The goal widget can be resized and its task list scrolls. A second **Perfect Days** widget shows the cumulative number of days when every due task was completed, the current streak, best streak, and recent status. Both widgets refresh when tasks change. Data stays on the device.
+
+## Templates and rooms
+
+Use **Share template** to create a compressed `goalwidget://template` link containing goal titles, optional reasons, progress targets, categories, and recurring task definitions. **Import link** previews the bundle and lets you merge it or replace the active setup. Imported task completions start unchecked. The bundle contains no account IDs or completion history.
+
+Rooms work offline as shareable progress snapshots. Create a room, share its snapshot link, and import friends' latest snapshots to compare goal progress and streaks. Snapshot updates are manual; live multi-device sync and private server-managed invite codes require a backend and are not included.
 
 ## Development
 
@@ -34,3 +40,4 @@ The native widget reads the same JSON string as Flutter from Android's `FlutterS
 ## Releases
 
 Every push to `main`, or a manual **Build and publish APK** workflow run, builds a release APK and updates the `latest` GitHub Release. The workflow requires repository Actions write permission for contents. The APK uses Android debug signing as requested. CI may generate a different debug key on each runner, so Android may require uninstalling an older build before installing a newer one. Uninstalling removes local data. For production distribution, configure a stable private release signing key and protect it with GitHub Actions secrets.
+

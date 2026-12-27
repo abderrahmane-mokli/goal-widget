@@ -16,14 +16,22 @@ void main() {
     expect(restored.goals.single.why, 'Stay healthy');
     expect(restored.categories.length, 5);
     expect(
-        restored.tasks.single.toggleOn('2026-12-26').completedOn('2026-12-26'),
-        isTrue);
+      restored.tasks.single.toggleOn('2026-12-26').completedOn('2026-12-26'),
+      isTrue,
+    );
     expect(dayKey(DateTime(2026, 1, 2)), '2026-01-02');
   });
 
   test('recurrence resets each occurrence and respects the interval', () {
-    final task = Task('1', 'Run', 'health', false, '2026-12-26',
-        goalId: 'g1', repeatDays: 2);
+    final task = Task(
+      '1',
+      'Run',
+      'health',
+      false,
+      '2026-12-26',
+      goalId: 'g1',
+      repeatDays: 2,
+    );
     final checked = task.toggleOn('2026-12-26');
     expect(checked.dueOn('2026-12-27'), isFalse);
     expect(checked.dueOn('2026-12-28'), isTrue);
@@ -41,12 +49,30 @@ void main() {
           'title': 'Run',
           'categoryId': 'health',
           'date': '2026-12-26',
-          'isCompleted': true
-        }
+          'isCompleted': true,
+        },
       ],
     });
     expect(data.goals.single.id, 'legacy');
     expect(data.tasks.single.goalId, 'legacy');
     expect(data.tasks.single.completedOn('2026-12-26'), isTrue);
   });
+
+  test('perfect-day stats count completed scheduled days and streaks', () {
+    final task = Task(
+      '1',
+      'Run',
+      'health',
+      false,
+      '2025-01-01',
+      repeatDays: 1,
+      completedDates: const ['2025-01-01', '2025-01-02'],
+    );
+    final stats = StreakStats.calculate([task], DateTime(2025, 1, 2));
+    expect(stats.perfectDaysCount, 2);
+    expect(stats.currentPerfectStreak, 2);
+    expect(stats.bestPerfectStreak, 2);
+    expect(stats.perfectDayDates, ['2025-01-01', '2025-01-02']);
+  });
 }
+

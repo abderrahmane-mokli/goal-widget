@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -61,6 +62,7 @@ class GoalApp extends StatelessWidget {
       ),
       useMaterial3: true,
     ),
+    themeMode: ThemeMode.light,
     home: const Dashboard(),
   );
 }
@@ -92,6 +94,12 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         await storage.takeQuickAdd();
         if (mounted) await taskEditor();
       }
+      if (call.method == 'incomingLink' &&
+          ready &&
+          mounted &&
+          call.arguments is String) {
+        await importTemplate(call.arguments as String);
+      }
     });
     load();
     clock = Timer.periodic(const Duration(minutes: 1), (_) {
@@ -112,6 +120,7 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     try {
       final next = await storage.load();
       final add = await storage.takeQuickAdd();
+      final incoming = await storage.takeIncomingLink();
       if (!mounted) return;
       setState(() {
         data = next;
@@ -121,9 +130,15 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         }
         ready = true;
       });
+      await Storage.channel.invokeMethod<void>('updateWidget');
       if (add) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) taskEditor();
+        });
+      }
+      if (incoming != null && mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) importTemplate(incoming);
         });
       }
     } catch (e) {
@@ -145,10 +160,40 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
     goals ?? data.goals,
     categories ?? data.categories,
     tasks ?? data.tasks,
+    rooms: data.rooms,
+    activeRoomId: data.activeRoomId,
   );
 
   Future<bool> save(GoalData next) async {
     if (saving) return false;
+    if (next.rooms.any((r) => r.isOwner)) {
+      final goal = next.goals.firstOrNull ?? Goal.empty();
+      next = GoalData(
+        next.goals,
+        next.categories,
+        next.tasks,
+        rooms: next.rooms
+            .map(
+              (r) => r.isOwner
+                  ? LocalRoom(
+                      r.id,
+                      r.name,
+                      goal.title,
+                      r.memberName,
+                      DateTime.now().toIso8601String(),
+                      goal.currentValue,
+                      goal.targetValue,
+                      goal.unit,
+                      next.streakStats.perfectDaysCount,
+                      next.streakStats.currentPerfectStreak,
+                      isOwner: true,
+                    )
+                  : r,
+            )
+            .toList(),
+        activeRoomId: next.activeRoomId,
+      );
+    }
     setState(() => saving = true);
     try {
       await storage.save(next);
@@ -298,6 +343,287 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
         ),
       ) ??
       false;
+
+  String templateLink() {
+    final categoryNames = {for (final c in data.categories) c.id: c.name};
+    final goalIndexes = {
+      for (var i = 0; i < data.goals.length; i++) data.goals[i].id: i,
+    };
+    final bundle = {
+      'version': 1,
+      'goals': data.goals
+          .map(
+            (g) => {
+              'title': g.title,
+              'why': g.why,
+              'targetValue': g.targetValue,
+              'currentValue': g.currentValue,
+              'unit': g.unit,
+            },
+          )
+          .toList(),
+      'categories': data.categories
+          .map((c) => {'name': c.name, 'colorHex': c.colorHex})
+          .toList(),
+      'tasks': data.tasks
+          .map(
+            (t) => {
+              'title': t.title,
+              'categoryName': categoryNames[t.categoryId] ?? 'Personal',
+              'goalIndex': goalIndexes[t.goalId],
+              'repeatDays': t.repeatDays,
+            },
+          )
+          .toList(),
+    };
+    return 'goalwidget://template?data=${base64Url.encode(gzip.encode(utf8.encode(jsonEncode(bundle)))).replaceAll('=', '')}';
+  }
+
+  Future<void> shareTemplate() async {
+    try {
+      await storage.shareText(templateLink());
+    } catch (e) {
+      error(e);
+    }
+  }
+
+  Future<void> importTemplate([String? incoming]) async {
+    final input = TextEditingController(text: incoming ?? '');
+    final link =
+        incoming ??
+        await showDialog<String>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Paste template link or code'),
+            content: TextField(
+              controller: input,
+              minLines: 2,
+              maxLines: 5,
+              decoration: const InputDecoration(
+                labelText: 'Template link / code',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, input.text.trim()),
+                child: const Text('Preview'),
+              ),
+            ],
+          ),
+        );
+    input.dispose();
+    if (link == null || link.isEmpty || !mounted) return;
+    try {
+      final encoded = link.contains('data=')
+          ? Uri.parse(link).queryParameters['data']!
+          : link;
+      final padded = encoded.padRight((encoded.length + 3) ~/ 4 * 4, '=');
+      final decoded = jsonDecode(
+        utf8.decode(gzip.decode(base64Url.decode(padded))),
+      ) as Map<String, dynamic>;
+      if (decoded['kind'] == 'room-snapshot') {
+        final room = LocalRoom.fromJson(
+          decoded['room'] as Map<String, dynamic>,
+        );
+        await save(
+          GoalData(
+            data.goals,
+            data.categories,
+            data.tasks,
+            rooms: [...data.rooms.where((r) => r.id != room.id), room],
+            activeRoomId: data.activeRoomId,
+          ),
+        );
+        return;
+      }
+      if (decoded['version'] != 1 ||
+          decoded['goals'] is! List ||
+          decoded['tasks'] is! List ||
+          decoded['categories'] is! List)
+        throw const FormatException('Unsupported template.');
+      final gs = (decoded['goals'] as List).cast<Map<String, dynamic>>();
+      final ts = (decoded['tasks'] as List).cast<Map<String, dynamic>>();
+      final cs = (decoded['categories'] as List).cast<Map<String, dynamic>>();
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Template preview'),
+          content: Text(
+            '${gs.length} goals\n${ts.length} tasks\n${cs.length} categories\n\n${gs.take(3).map((g) => '${g['title']}${(g['why'] as String? ?? '').isEmpty ? '' : '\nWhy: ${g['why']}'}').join('\n\n')}',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel'),
+            ),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Merge'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Replace'),
+            ),
+          ],
+        ),
+      );
+      if (replace == null || !mounted) return;
+      final categories = replace
+          ? <Category>[]
+          : List<Category>.of(data.categories);
+      final categoryMap = <String, String>{};
+      for (final c in cs) {
+        final name = (c['name'] as String? ?? '').trim();
+        if (name.isEmpty) continue;
+        final existing = categories
+            .where((x) => x.name.toLowerCase() == name.toLowerCase())
+            .firstOrNull;
+        final category =
+            existing ??
+            Category(newId(), name, c['colorHex'] as String? ?? '#7CA992');
+        if (existing == null) categories.add(category);
+        categoryMap[name] = category.id;
+      }
+      if (categories.isEmpty) categories.addAll(Category.defaults);
+      final goals = replace ? <Goal>[] : List<Goal>.of(data.goals);
+      final addedGoals = gs
+          .map(
+            (g) => Goal(
+              g['title'] as String? ?? '',
+              g['why'] as String? ?? '',
+              Goal.empty().targetDate,
+              newId(),
+              (g['targetValue'] as num?)?.toDouble() ?? 100,
+              (g['currentValue'] as num?)?.toDouble() ?? 0,
+              g['unit'] as String? ?? '%',
+            ),
+          )
+          .toList();
+      goals.addAll(addedGoals);
+      final tasks = replace ? <Task>[] : List<Task>.of(data.tasks);
+      for (final t in ts) {
+        final index = t['goalIndex'] as int?;
+        final goalTitle = t['goalTitle'] as String?;
+        final goal = index != null && index >= 0 && index < addedGoals.length
+            ? addedGoals[index].id
+            : addedGoals
+                      .where((g) => g.title == goalTitle)
+                      .map((g) => g.id)
+                      .firstOrNull ??
+                  '';
+        tasks.add(
+          Task(
+            newId(),
+            t['title'] as String? ?? '',
+            categoryMap[t['categoryName']] ?? categories.first.id,
+            false,
+            today,
+            goalId: goal,
+            repeatDays: (t['repeatDays'] as num?)?.toInt() ?? 1,
+          ),
+        );
+      }
+      await save(
+        GoalData(
+          goals,
+          categories,
+          tasks,
+          rooms: data.rooms,
+          activeRoomId: data.activeRoomId,
+        ),
+      );
+    } catch (e) {
+      error(e);
+    }
+  }
+
+  Future<void> createRoom() async {
+    final name = TextEditingController();
+    final member = TextEditingController(text: 'Me');
+    final values = await showDialog<List<String>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Create a local room'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: name,
+              maxLength: 40,
+              decoration: const InputDecoration(labelText: 'Room name'),
+            ),
+            TextField(
+              controller: member,
+              maxLength: 24,
+              decoration: const InputDecoration(labelText: 'Your display name'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => name.text.trim().isEmpty
+                ? null
+                : Navigator.pop(context, [
+                    name.text.trim(),
+                    member.text.trim(),
+                  ]),
+            child: const Text('Create'),
+          ),
+        ],
+      ),
+    );
+    name.dispose();
+    member.dispose();
+    if (values == null || !mounted) return;
+    final goal = data.goals.firstOrNull ?? Goal.empty();
+    final room = LocalRoom(
+      newId(),
+      values[0],
+      goal.title,
+      values[1].isEmpty ? 'Me' : values[1],
+      DateTime.now().toIso8601String(),
+      goal.currentValue,
+      goal.targetValue,
+      goal.unit,
+      data.streakStats.perfectDaysCount,
+      data.streakStats.currentPerfectStreak,
+      isOwner: true,
+    );
+    await save(
+      GoalData(
+        data.goals,
+        data.categories,
+        data.tasks,
+        rooms: [...data.rooms, room],
+        activeRoomId: data.activeRoomId,
+      ),
+    );
+  }
+
+  Future<void> shareRoom(LocalRoom room) async {
+    final encoded = base64Url
+        .encode(
+          gzip.encode(
+            utf8.encode(
+              jsonEncode({'kind': 'room-snapshot', 'room': room.toJson()}),
+            ),
+          ),
+        )
+        .replaceAll('=', '');
+    try {
+      await storage.shareText('goalwidget://template?data=$encoded');
+    } catch (e) {
+      error(e);
+    }
+  }
 
   Future<void> taskEditor([Task? task]) async {
     final title = TextEditingController(text: task?.title ?? '');
@@ -659,6 +985,21 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                       ),
                     ],
                   ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: shareTemplate,
+                        icon: const Icon(Icons.ios_share),
+                        label: const Text('Share template'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: importTemplate,
+                        icon: const Icon(Icons.download_outlined),
+                        label: const Text('Import link'),
+                      ),
+                    ],
+                  ),
                   for (final g in data.goals)
                     Card(
                       child: Padding(
@@ -761,6 +1102,122 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                         ),
                       ),
                     ),
+                  Card(
+                    color: const Color(0xff141414),
+                    child: ListTile(
+                      leading: const Icon(
+                        Icons.local_fire_department,
+                        color: Color(0xfff2c94c),
+                      ),
+                      title: Text(
+                        '${data.streakStats.perfectDaysCount} PERFECT DAYS',
+                        style: const TextStyle(
+                          color: Color(0xfffaf3e0),
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Current ${data.streakStats.currentPerfectStreak} day streak · Best ${data.streakStats.bestPerfectStreak}',
+                        style: const TextStyle(color: Color(0xfffaf3e0)),
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Pin perfect-day streak widget',
+                        onPressed: () async {
+                          try {
+                            await storage.pinStreak();
+                          } catch (e) {
+                            error(e);
+                          }
+                        },
+                        icon: const Icon(
+                          Icons.widgets_outlined,
+                          color: Color(0xfffaf3e0),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (data.rooms.isNotEmpty)
+                    DropdownButtonFormField<String>(
+                      value: data.rooms.any((r) => r.id == data.activeRoomId)
+                          ? data.activeRoomId
+                          : '',
+                      decoration: const InputDecoration(
+                        labelText: 'Widget goal',
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: '',
+                          child: Text('Personal goal'),
+                        ),
+                        for (final room in data.rooms)
+                          DropdownMenuItem(
+                            value: room.id,
+                            child: Text(room.name),
+                          ),
+                      ],
+                      onChanged: saving
+                          ? null
+                          : (value) {
+                              if (value == null) return;
+                              save(
+                                GoalData(
+                                  data.goals,
+                                  data.categories,
+                                  data.tasks,
+                                  rooms: data.rooms,
+                                  activeRoomId: value,
+                                ),
+                              );
+                            },
+                    ),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Rooms · offline snapshots',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Create room',
+                                onPressed: createRoom,
+                                icon: const Icon(Icons.add),
+                              ),
+                            ],
+                          ),
+                          const Text(
+                            'Share a progress snapshot with friends. Import their latest snapshot to compare; updates are not live.',
+                          ),
+                          for (final room in data.rooms)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(room.name),
+                              subtitle: Text(
+                                '${room.memberName} · ${room.goalTitle}\n${room.progress.toStringAsFixed(0)} / ${room.target.toStringAsFixed(0)} ${room.unit} · ${room.perfectDays} perfect days · ${room.streak} streak',
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'Share room snapshot',
+                                onPressed: () => shareRoom(room),
+                                icon: const Icon(Icons.ios_share),
+                              ),
+                            ),
+                          OutlinedButton.icon(
+                            onPressed: importTemplate,
+                            icon: const Icon(Icons.group_add_outlined),
+                            label: const Text('Import friend snapshot'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   const Divider(height: 32),
                   Row(
                     children: [

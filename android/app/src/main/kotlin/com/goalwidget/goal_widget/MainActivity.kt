@@ -23,10 +23,30 @@ class MainActivity : FlutterActivity() {
                     result.success(if (supported && Build.VERSION.SDK_INT >= 26)
                         manager.requestPinAppWidget(ComponentName(this, GoalWidgetProvider::class.java), null, null) else false)
                 }
+                "pinStreakWidget" -> {
+                    val manager = AppWidgetManager.getInstance(this)
+                    val component = ComponentName(this, PerfectStreakWidgetProvider::class.java)
+                    val supported = Build.VERSION.SDK_INT >= 26 && manager.isRequestPinAppWidgetSupported
+                    result.success(if (supported && Build.VERSION.SDK_INT >= 26)
+                        manager.requestPinAppWidget(component, null, null) else false)
+                }
+                "shareText" -> {
+                    val text = call.argument<String>("text")
+                    if (text.isNullOrBlank()) result.error("empty_text", "Text is required", null)
+                    else {
+                        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share template"))
+                        result.success(null)
+                    }
+                }
                 "takeQuickAdd" -> {
                     val add = intent?.action == GoalWidgetProvider.QUICK_ADD
                     if (add) intent.action = Intent.ACTION_MAIN
                     result.success(add)
+                }
+                "takeIncomingLink" -> {
+                    val link = intent?.dataString
+                    if (link != null) intent.data = null
+                    result.success(link)
                 }
                 else -> result.notImplemented()
             }
@@ -37,5 +57,7 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == GoalWidgetProvider.QUICK_ADD) channel?.invokeMethod("quickAdd", null)
+        intent.dataString?.let { channel?.invokeMethod("incomingLink", it); intent.data = null }
     }
 }
+

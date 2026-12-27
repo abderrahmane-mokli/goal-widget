@@ -40,6 +40,46 @@ class GoalWidgetProvider : AppWidgetProvider() {
             return task.optString("date") == day.toString() && task.optBoolean("isCompleted")
         }
 
+        fun updateStreakStats(data: JSONObject) {
+            val tasks = data.optJSONArray("tasks") ?: JSONArray()
+            val first = (0 until tasks.length()).mapNotNull { i ->
+                try { LocalDate.parse(tasks.optJSONObject(i)?.optString("date")) } catch (_: Exception) { null }
+            }.minOrNull()
+            val perfect = JSONArray()
+            if (first != null) {
+                var day = first
+                val today = LocalDate.now()
+                while (!day.isAfter(today)) {
+                    var total = 0
+                    var done = 0
+                    for (i in 0 until tasks.length()) {
+                        val task = tasks.optJSONObject(i) ?: continue
+                        if (due(task, day)) {
+                            total++
+                            if (completed(task, day)) done++
+                        }
+                    }
+                    if (total > 0 && total == done) perfect.put(day.toString())
+                    day = day.plusDays(1)
+                }
+            }
+            val perfectDates = (0 until perfect.length()).map { perfect.optString(it) }.toSet()
+            var streak = 0
+            var cursor = if (perfectDates.contains(LocalDate.now().toString())) LocalDate.now() else LocalDate.now().minusDays(1)
+            while (perfectDates.contains(cursor.toString())) { streak++; cursor = cursor.minusDays(1) }
+            var best = 0
+            var run = 0
+            var day = first
+            val today = LocalDate.now()
+            while (day != null && !day.isAfter(today)) {
+                if (perfectDates.contains(day.toString())) { run++; best = maxOf(best, run) } else run = 0
+                day = day.plusDays(1)
+            }
+            data.put("streakStats", JSONObject().put("perfectDayDates", perfect)
+                .put("perfectDaysCount", perfect.length()).put("currentPerfectStreak", streak)
+                .put("bestPerfectStreak", best))
+        }
+
         fun read(context: Context): JSONObject = try {
             val raw = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
                 .getString("flutter.goal_data", null)
@@ -51,11 +91,17 @@ class GoalWidgetProvider : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(context, GoalWidgetProvider::class.java))
             for (id in ids) render(context, manager, id)
             if (ids.isNotEmpty()) manager.notifyAppWidgetViewDataChanged(ids, R.id.task_list)
+            PerfectStreakWidgetProvider.refresh(context)
         }
 
         private fun render(context: Context, manager: AppWidgetManager, id: Int) {
             val data = read(context)
             val goals = data.optJSONArray("goals")
+            val activeRoomId = data.optString("activeRoomId")
+            val rooms = data.optJSONArray("rooms")
+            val room = if (rooms == null || activeRoomId.isBlank()) null else
+                (0 until rooms.length()).mapNotNull { rooms.optJSONObject(it) }
+                    .firstOrNull { it.optString("id") == activeRoomId }
             val goal = goals?.optJSONObject(0) ?: data.optJSONObject("goal")
             val titles = if (goals != null) (0 until goals.length()).mapNotNull {
                 goals.optJSONObject(it)?.optString("title")?.takeIf { title -> title.isNotBlank() }
@@ -73,14 +119,16 @@ class GoalWidgetProvider : AppWidgetProvider() {
                 }
             }
             val views = RemoteViews(context.packageName, R.layout.goal_widget)
-            views.setTextViewText(R.id.goal_title, titles.joinToString(" · ").takeIf { it.isNotBlank() }
+            views.setTextViewText(R.id.goal_title, room?.optString("goalTitle")?.takeIf { it.isNotBlank() }
+                ?: titles.joinToString(" · ").takeIf { it.isNotBlank() }
                 ?: goal?.optString("title")?.takeIf { it.isNotBlank() } ?: "Set your yearly goal")
-            val why = goal?.optString("why").orEmpty()
+            val why = if (room == null) goal?.optString("why").orEmpty() else ""
             views.setTextViewText(R.id.goal_why, if (why.isBlank()) "" else "Why: $why")
             views.setViewVisibility(R.id.goal_why, if (why.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
-            val target = goal?.optDouble("targetValue", 0.0) ?: 0.0
-            val current = goal?.optDouble("currentValue", 0.0) ?: 0.0
-            views.setTextViewText(R.id.goal_progress, if (target > 0) "${current.toInt()} / ${target.toInt()} ${goal?.optString("unit", "%") ?: "%"}  ·  ${(100 * current / target).toInt()}%" else "")
+            val target = room?.optDouble("target", 0.0) ?: goal?.optDouble("targetValue", 0.0) ?: 0.0
+            val current = room?.optDouble("progress", 0.0) ?: goal?.optDouble("currentValue", 0.0) ?: 0.0
+            val unit = room?.optString("unit", "%") ?: goal?.optString("unit", "%") ?: "%"
+            views.setTextViewText(R.id.goal_progress, if (target > 0) "${current.toInt()} / ${target.toInt()} $unit  ·  ${(100 * current / target).toInt()}%" else "")
             views.setViewVisibility(R.id.goal_progress, if (target > 0) android.view.View.VISIBLE else android.view.View.GONE)
             views.setTextViewText(R.id.days_left, "$days days left")
             views.setTextViewText(R.id.progress, "$done/$total done")
@@ -125,6 +173,7 @@ class GoalWidgetProvider : AppWidgetProvider() {
                 if (!wasCompleted) dates.put(today.toString())
                 task.put("isCompleted", false)
                 task.put("completedDates", dates)
+                updateStreakStats(data)
                 if (prefs.edit().putString("flutter.goal_data", data.toString()).commit()) refresh(context)
                 return
             }

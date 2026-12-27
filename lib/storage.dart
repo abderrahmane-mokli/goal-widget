@@ -27,6 +27,13 @@ class Storage {
 
   Future<bool> pin() async =>
       await channel.invokeMethod<bool>('pinWidget') ?? false;
+  Future<bool> pinStreak() async =>
+      await channel.invokeMethod<bool>('pinStreakWidget') ?? false;
+  Future<void> shareText(String text) =>
+      channel.invokeMethod<void>('shareText', {'text': text});
   Future<bool> takeQuickAdd() async =>
       await channel.invokeMethod<bool>('takeQuickAdd') ?? false;
+  Future<String?> takeIncomingLink() =>
+      channel.invokeMethod<String>('takeIncomingLink');
 }
+

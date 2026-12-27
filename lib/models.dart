@@ -143,7 +143,15 @@ class GoalData {
   final List<Goal> goals;
   final List<Category> categories;
   final List<Task> tasks;
-  const GoalData(this.goals, this.categories, this.tasks);
+  final List<LocalRoom> rooms;
+  final String activeRoomId;
+  const GoalData(
+    this.goals,
+    this.categories,
+    this.tasks, {
+    this.rooms = const [],
+    this.activeRoomId = '',
+  });
   factory GoalData.empty() => GoalData([], List.of(Category.defaults), []);
   factory GoalData.fromJson(Map<String, dynamic> j) {
     final goals =
@@ -164,12 +172,131 @@ class GoalData {
             ? task.copy(goalId: 'legacy')
             : task;
       }).toList(),
+      rooms: (j['rooms'] as List? ?? [])
+          .map((e) => LocalRoom.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      activeRoomId: j['activeRoomId'] as String? ?? '',
     );
   }
   Map<String, dynamic> toJson() => {
     'goals': goals.map((e) => e.toJson()).toList(),
     'categories': categories.map((e) => e.toJson()).toList(),
     'tasks': tasks.map((e) => e.toJson()).toList(),
+    'streakStats': streakStats.toJson(),
+    'rooms': rooms.map((r) => r.toJson()).toList(),
+    'activeRoomId': activeRoomId,
+  };
+
+  StreakStats get streakStats => StreakStats.calculate(tasks, DateTime.now());
+}
+
+class LocalRoom {
+  final String id, name, goalTitle, memberName, updatedAt, unit;
+  final double progress, target;
+  final int perfectDays, streak;
+  final bool isOwner;
+  const LocalRoom(
+    this.id,
+    this.name,
+    this.goalTitle,
+    this.memberName,
+    this.updatedAt,
+    this.progress,
+    this.target,
+    this.unit,
+    this.perfectDays,
+    this.streak, {
+    this.isOwner = false,
+  });
+  factory LocalRoom.fromJson(Map<String, dynamic> j) => LocalRoom(
+    j['id'] as String,
+    j['name'] as String,
+    j['goalTitle'] as String,
+    j['memberName'] as String? ?? 'Member',
+    j['updatedAt'] as String,
+    (j['progress'] as num).toDouble(),
+    (j['target'] as num).toDouble(),
+    j['unit'] as String? ?? '%',
+    j['perfectDays'] as int? ?? 0,
+    j['streak'] as int? ?? 0,
+    isOwner: j['isOwner'] as bool? ?? false,
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'goalTitle': goalTitle,
+    'memberName': memberName,
+    'updatedAt': updatedAt,
+    'progress': progress,
+    'target': target,
+    'unit': unit,
+    'perfectDays': perfectDays,
+    'streak': streak,
+    'isOwner': isOwner,
+  };
+}
+
+class StreakStats {
+  final List<String> perfectDayDates;
+  final int perfectDaysCount, currentPerfectStreak, bestPerfectStreak;
+  const StreakStats(
+    this.perfectDayDates,
+    this.perfectDaysCount,
+    this.currentPerfectStreak,
+    this.bestPerfectStreak,
+  );
+
+  factory StreakStats.calculate(List<Task> tasks, DateTime now) {
+    if (tasks.isEmpty) return const StreakStats([], 0, 0, 0);
+    final first = tasks
+        .map((t) => DateTime.parse(t.date))
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    final today = DateTime(now.year, now.month, now.day);
+    final perfect = <String>[];
+    for (
+      var day = DateTime(first.year, first.month, first.day);
+      !day.isAfter(today);
+      day = day.add(const Duration(days: 1))
+    ) {
+      final key = dayKey(day);
+      final due = tasks.where((t) => t.dueOn(key)).toList();
+      if (due.isNotEmpty && due.every((t) => t.completedOn(key)))
+        perfect.add(key);
+    }
+    var streak = 0;
+    var cursor = perfect.isNotEmpty && perfect.last == dayKey(today)
+        ? today
+        : today.subtract(const Duration(days: 1));
+    while (perfect.contains(dayKey(cursor))) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    var best = 0, run = 0;
+    for (
+      var day = DateTime(first.year, first.month, first.day);
+      !day.isAfter(today);
+      day = day.add(const Duration(days: 1))
+    ) {
+      if (perfect.contains(dayKey(day))) {
+        run++;
+        if (run > best) best = run;
+      } else {
+        run = 0;
+      }
+    }
+    return StreakStats(
+      List.unmodifiable(perfect),
+      perfect.length,
+      streak,
+      best,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'perfectDayDates': perfectDayDates,
+    'perfectDaysCount': perfectDaysCount,
+    'currentPerfectStreak': currentPerfectStreak,
+    'bestPerfectStreak': bestPerfectStreak,
   };
 }
 

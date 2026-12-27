@@ -9,10 +9,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter android:label="Goal Widget template">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="goalwidget" android:host="template" />
+            </intent-filter>
         </activity>
         <receiver android:name=".GoalWidgetProvider" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/goal_widget_info" />
+        </receiver>
+        <receiver android:name=".PerfectStreakWidgetProvider" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/streak_widget_info" />
         </receiver>
         <service android:name=".GoalWidgetService" android:permission="android.permission.BIND_REMOTEVIEWS" android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
@@ -24,3 +34,4 @@
         </intent>
     </queries>
 </manifest>
+
