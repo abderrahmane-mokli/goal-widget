@@ -92,7 +92,7 @@ class _FeatureSettingsPageState extends State<FeatureSettingsPage> {
   Future<void> load() async {
     try {
       final value = await widget.storage.reminderSettings();
-      if (mounted)
+      if (mounted) {
         setState(() {
           enabled = value['enabled'] as bool? ?? false;
           time = TimeOfDay(
@@ -101,6 +101,7 @@ class _FeatureSettingsPageState extends State<FeatureSettingsPage> {
           );
           loading = false;
         });
+      }
     } catch (_) {
       if (mounted) setState(() => loading = false);
     }
@@ -110,15 +111,17 @@ class _FeatureSettingsPageState extends State<FeatureSettingsPage> {
     setState(() => saving = true);
     try {
       await widget.storage.setReminder(value, at.hour, at.minute);
-      if (mounted)
+      if (mounted) {
         setState(() {
           enabled = value;
           time = at;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('$e')));
+      }
     } finally {
       if (mounted) setState(() => saving = false);
     }
@@ -704,8 +707,9 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
       if (decoded['version'] != 1 ||
           decoded['goals'] is! List ||
           decoded['tasks'] is! List ||
-          decoded['categories'] is! List)
+          decoded['categories'] is! List) {
         throw const FormatException('Unsupported template.');
+      }
       final gs = (decoded['goals'] as List).cast<Map<String, dynamic>>();
       final ts = (decoded['tasks'] as List).cast<Map<String, dynamic>>();
       final cs = (decoded['categories'] as List).cast<Map<String, dynamic>>();
@@ -1404,7 +1408,8 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
                   ),
                   if (data.rooms.isNotEmpty)
                     DropdownButtonFormField<String>(
-                      value: data.rooms.any((r) => r.id == data.activeRoomId)
+                      initialValue:
+                          data.rooms.any((r) => r.id == data.activeRoomId)
                           ? data.activeRoomId
                           : '',
                       decoration: const InputDecoration(

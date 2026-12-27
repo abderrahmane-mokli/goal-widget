@@ -260,8 +260,9 @@ class StreakStats {
     ) {
       final key = dayKey(day);
       final due = tasks.where((t) => t.dueOn(key)).toList();
-      if (due.isNotEmpty && due.every((t) => t.completedOn(key)))
+      if (due.isNotEmpty && due.every((t) => t.completedOn(key))) {
         perfect.add(key);
+      }
     }
     var streak = 0;
     var cursor = perfect.isNotEmpty && perfect.last == dayKey(today)
