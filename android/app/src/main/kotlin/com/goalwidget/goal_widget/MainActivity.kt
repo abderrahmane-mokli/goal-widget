@@ -3,6 +3,8 @@ package com.goalwidget.goal_widget
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -48,6 +50,26 @@ class MainActivity : FlutterActivity() {
                     if (link != null) intent.data = null
                     result.success(link)
                 }
+                "getDailyReminder" -> {
+                    val prefs = getSharedPreferences("goal_widget_reminders", MODE_PRIVATE)
+                    result.success(mapOf("enabled" to prefs.getBoolean("enabled", false),
+                        "hour" to prefs.getInt("hour", 20), "minute" to prefs.getInt("minute", 0)))
+                }
+                "setDailyReminder" -> {
+                    val enabled = call.argument<Boolean>("enabled") ?: false
+                    val hour = (call.argument<Int>("hour") ?: 20).coerceIn(0, 23)
+                    val minute = (call.argument<Int>("minute") ?: 0).coerceIn(0, 59)
+                    if (enabled && Build.VERSION.SDK_INT >= 33 &&
+                        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7301)
+                        result.error("notification_permission", "Allow notifications, then turn on the reminder again.", null)
+                    } else {
+                        getSharedPreferences("goal_widget_reminders", MODE_PRIVATE).edit()
+                            .putBoolean("enabled", enabled).putInt("hour", hour).putInt("minute", minute).apply()
+                        DailyTaskReminderReceiver.schedule(this, enabled, hour, minute)
+                        result.success(null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }
@@ -60,4 +82,5 @@ class MainActivity : FlutterActivity() {
         intent.dataString?.let { channel?.invokeMethod("incomingLink", it); intent.data = null }
     }
 }
+
 

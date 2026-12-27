@@ -67,6 +67,155 @@ class GoalApp extends StatelessWidget {
   );
 }
 
+class FeatureSettingsPage extends StatefulWidget {
+  final Storage storage;
+  final Future<void> Function() onShowTutorial;
+  const FeatureSettingsPage({
+    super.key,
+    required this.storage,
+    required this.onShowTutorial,
+  });
+  @override
+  State<FeatureSettingsPage> createState() => _FeatureSettingsPageState();
+}
+
+class _FeatureSettingsPageState extends State<FeatureSettingsPage> {
+  bool enabled = false, loading = true, saving = false;
+  TimeOfDay time = const TimeOfDay(hour: 20, minute: 0);
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    try {
+      final value = await widget.storage.reminderSettings();
+      if (mounted)
+        setState(() {
+          enabled = value['enabled'] as bool? ?? false;
+          time = TimeOfDay(
+            hour: value['hour'] as int? ?? 20,
+            minute: value['minute'] as int? ?? 0,
+          );
+          loading = false;
+        });
+    } catch (_) {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> updateReminder(bool value, TimeOfDay at) async {
+    setState(() => saving = true);
+    try {
+      await widget.storage.setReminder(value, at.hour, at.minute);
+      if (mounted)
+        setState(() {
+          enabled = value;
+          time = at;
+        });
+    } catch (e) {
+      if (mounted)
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Settings & feature guide')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Card(
+          child: Column(
+            children: [
+              SwitchListTile(
+                title: const Text('Daily task reminder'),
+                subtitle: Text(
+                  'At ${time.format(context)}, remind me if due tasks are still open.',
+                ),
+                value: enabled,
+                onChanged: loading || saving
+                    ? null
+                    : (value) => updateReminder(value, time),
+              ),
+              ListTile(
+                enabled: enabled && !saving,
+                title: const Text('Reminder time'),
+                trailing: TextButton(
+                  onPressed: !enabled || saving
+                      ? null
+                      : () async {
+                          final picked = await showTimePicker(
+                            context: context,
+                            initialTime: time,
+                          );
+                          if (picked != null) updateReminder(enabled, picked);
+                        },
+                  child: Text(time.format(context)),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text('FEATURES', style: Theme.of(context).textTheme.labelLarge),
+        _feature(
+          Icons.flag_outlined,
+          'Goals and progress',
+          'Set a target, unit, and optional reason. Adjust progress manually or connect tasks to a goal.',
+        ),
+        _feature(
+          Icons.checklist,
+          'Tasks and widgets',
+          'Tasks can repeat. Check them off in the app or the goal widget; changes sync through local storage.',
+        ),
+        _feature(
+          Icons.category_outlined,
+          'Categories',
+          'Create and color-code categories to organize tasks.',
+        ),
+        _feature(
+          Icons.local_fire_department,
+          'Perfect-day streaks',
+          'A day counts when at least one task is due and every due task is complete. Pin the second widget for totals and streaks.',
+        ),
+        _feature(
+          Icons.ios_share,
+          'Templates',
+          'Share compressed links for goals, reasons, categories, and recurring task definitions. Import with preview, merge, or replace.',
+        ),
+        _feature(
+          Icons.groups_outlined,
+          'Rooms',
+          'Rooms share progress snapshots. Import friends’ latest snapshots to compare; there is no live cloud sync.',
+        ),
+        _feature(
+          Icons.notifications_outlined,
+          'Notifications',
+          'The optional daily reminder only appears when due tasks remain. Android may ask for notification permission.',
+        ),
+        const SizedBox(height: 12),
+        FilledButton.icon(
+          onPressed: widget.onShowTutorial,
+          icon: const Icon(Icons.school_outlined),
+          label: const Text('Replay interactive tutorial'),
+        ),
+      ],
+    ),
+  );
+  Widget _feature(IconData icon, String title, String detail) => Card(
+    child: ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(detail),
+    ),
+  );
+}
+
 Color categoryColor(String hex) =>
     Color(int.parse('ff${hex.replaceFirst('#', '')}', radix: 16));
 String newId() => DateTime.now().microsecondsSinceEpoch.toString();
@@ -141,11 +290,122 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
           if (mounted) importTemplate(incoming);
         });
       }
+      if (incoming == null &&
+          !add &&
+          !await storage.tutorialSeen() &&
+          mounted) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) showTutorial();
+        });
+      }
     } catch (e) {
       error(e);
       // Do not allow edits after a failed load.
     }
   }
+
+  Future<void> showTutorial() async {
+    const steps = [
+      (
+        Icons.flag_outlined,
+        'Set a goal',
+        'Give it a title, why, target, unit, and current progress. Use + / − for quick adjustments.',
+      ),
+      (
+        Icons.checklist,
+        'Build today',
+        'Add daily or repeating tasks, link them to goals, and check them off in the app or the home-screen widget.',
+      ),
+      (
+        Icons.local_fire_department,
+        'Keep the streak',
+        'A perfect day means every task due that day is done. Pin the second widget to see total perfect days and your streak.',
+      ),
+      (
+        Icons.ios_share,
+        'Share and compare',
+        'Share compressed goal/task templates. Rooms share progress snapshots you can import; they update when people share again.',
+      ),
+    ];
+    var page = 0;
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          final step = steps[page];
+          return AlertDialog(
+            title: Text('Quick tour · ${page + 1}/${steps.length}'),
+            content: SizedBox(
+              width: 360,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(step.$1, size: 44, color: const Color(0xfff26a4b)),
+                  const SizedBox(height: 12),
+                  Text(step.$2, style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 8),
+                  Text(step.$3, textAlign: TextAlign.center),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var i = 0; i < steps.length; i++)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          child: Icon(
+                            Icons.circle,
+                            size: 9,
+                            color: i == page
+                                ? const Color(0xfff26a4b)
+                                : const Color(0xffb5aa94),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () async {
+                  Navigator.pop(context);
+                  await storage.markTutorialSeen();
+                },
+                child: const Text('Skip tour'),
+              ),
+              if (page > 0)
+                TextButton(
+                  onPressed: () => update(() => page--),
+                  child: const Text('Back'),
+                ),
+              FilledButton(
+                onPressed: () async {
+                  if (page < steps.length - 1) {
+                    update(() => page++);
+                  } else {
+                    Navigator.pop(context);
+                    await storage.markTutorialSeen();
+                  }
+                },
+                child: Text(page == steps.length - 1 ? 'Done' : 'Next'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void openSettings() => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => FeatureSettingsPage(
+        storage: storage,
+        onShowTutorial: () => showTutorial(),
+      ),
+    ),
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -961,6 +1221,11 @@ class _DashboardState extends State<Dashboard> with WidgetsBindingObserver {
             tooltip: 'Manage categories',
             onPressed: ready ? categories : null,
             icon: const Icon(Icons.tune),
+          ),
+          IconButton(
+            tooltip: 'Settings and feature guide',
+            onPressed: ready ? openSettings : null,
+            icon: const Icon(Icons.settings_outlined),
           ),
         ],
       ),

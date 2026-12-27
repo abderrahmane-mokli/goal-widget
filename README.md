@@ -22,6 +22,8 @@ The goal widget can be resized and its task list scrolls. A second **Perfect Day
 
 Use **Share template** to create a compressed `goalwidget://template` link containing goal titles, optional reasons, progress targets, categories, and recurring task definitions. **Import link** previews the bundle and lets you merge it or replace the active setup. Imported task completions start unchecked. The bundle contains no account IDs or completion history.
 
+The first launch includes a short interactive tour. Reopen it from **Settings & feature guide** to review goals, tasks, both widgets, templates, rooms, and reminders. The optional daily notification only fires when due tasks remain; Android notification permission is required.
+
 Rooms work offline as shareable progress snapshots. Create a room, share its snapshot link, and import friends' latest snapshots to compare goal progress and streaks. Snapshot updates are manual; live multi-device sync and private server-managed invite codes require a backend and are not included.
 
 ## Development

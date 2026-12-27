@@ -35,5 +35,24 @@ class Storage {
       await channel.invokeMethod<bool>('takeQuickAdd') ?? false;
   Future<String?> takeIncomingLink() =>
       channel.invokeMethod<String>('takeIncomingLink');
+  Future<Map<String, dynamic>> reminderSettings() async =>
+      Map<String, dynamic>.from(
+        await channel.invokeMapMethod<String, dynamic>('getDailyReminder') ??
+            const {},
+      );
+  Future<void> setReminder(bool enabled, int hour, int minute) =>
+      channel.invokeMethod<void>('setDailyReminder', {
+        'enabled': enabled,
+        'hour': hour,
+        'minute': minute,
+      });
+  Future<bool> tutorialSeen() async =>
+      (await SharedPreferences.getInstance()).getBool('tutorial_seen') ?? false;
+  Future<void> markTutorialSeen() async {
+    await (await SharedPreferences.getInstance()).setBool(
+      'tutorial_seen',
+      true,
+    );
+  }
 }
 
