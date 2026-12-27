@@ -78,6 +78,10 @@ class GoalWidgetProvider : AppWidgetProvider() {
             val why = goal?.optString("why").orEmpty()
             views.setTextViewText(R.id.goal_why, if (why.isBlank()) "" else "Why: $why")
             views.setViewVisibility(R.id.goal_why, if (why.isBlank()) android.view.View.GONE else android.view.View.VISIBLE)
+            val target = goal?.optDouble("targetValue", 0.0) ?: 0.0
+            val current = goal?.optDouble("currentValue", 0.0) ?: 0.0
+            views.setTextViewText(R.id.goal_progress, if (target > 0) "${current.toInt()} / ${target.toInt()} ${goal?.optString("unit", "%") ?: "%"}  ·  ${(100 * current / target).toInt()}%" else "")
+            views.setViewVisibility(R.id.goal_progress, if (target > 0) android.view.View.VISIBLE else android.view.View.GONE)
             views.setTextViewText(R.id.days_left, "$days days left")
             views.setTextViewText(R.id.progress, "$done/$total done")
             val service = Intent(context, GoalWidgetService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -176,3 +180,4 @@ private class TaskFactory(private val context: Context) : RemoteViewsService.Rem
     override fun getItemId(position: Int) = position.toLong()
     override fun hasStableIds() = false
 }
+

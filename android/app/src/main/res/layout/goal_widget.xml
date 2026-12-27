@@ -13,6 +13,8 @@
         android:maxLines="2" android:ellipsize="end" android:textSize="17sp" android:textStyle="bold" android:textColor="@color/widget_text" />
     <TextView android:id="@+id/goal_why" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:maxLines="2" android:ellipsize="end" android:textSize="12sp" android:textStyle="italic" android:textColor="@color/widget_muted" />
+    <TextView android:id="@+id/goal_progress" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="4dp" android:textSize="12sp" android:textStyle="bold" android:textColor="@color/widget_text" />
     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp"
         android:text="TODAY’S TASKS" android:textStyle="bold" android:textSize="11sp" android:textColor="@color/widget_muted" />
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
@@ -30,3 +32,4 @@
             android:textSize="14sp" android:textColor="@android:color/white" />
     </LinearLayout>
 </LinearLayout>
+
